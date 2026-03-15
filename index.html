@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSX Professional Portfolio Dashboard</title>
+
+<style>
+body{font-family:Arial;background:#000;color:white;margin:0;padding:20px;}
+h1{text-align:center;color:#f5ff00;}
+.container{max-width:1000px;margin:auto;}
+.card{background:#111;padding:20px;border-radius:12px;margin-top:20px;box-shadow:0 0 10px rgba(255,255,0,0.15);}
+input{padding:10px;margin:5px;border:none;border-radius:6px;background:#222;color:white;}
+button{padding:10px 15px;background:#f5ff00;border:none;border-radius:6px;font-weight:bold;cursor:pointer;}
+button:hover{background:#d4de00;}
+table{width:100%;border-collapse:collapse;margin-top:15px;}
+th{color:#f5ff00;padding:10px;border-bottom:1px solid #333;cursor:pointer;}
+td{padding:8px;text-align:center;border-bottom:1px solid #222;}
+.profit{color:#00ff88;}
+.loss{color:#ff4c4c;}
+.market-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+</style>
+</head>
+<body>
+
+<div class="container">
+<h1>PSX Professional Portfolio Dashboard</h1>
+
+<div class="card">
+<h3>Add Stock</h3>
+<input id="symbol" placeholder="Stock Symbol (OGDC)">
+<input id="shares" placeholder="Shares">
+<input id="buyprice" placeholder="Buy Price">
+<button onclick="addStock()">Add</button>
+</div>
+
+<div class="card">
+<h3>Your Portfolio</h3>
+<table id="portfolio">
+<tr>
+<th>Symbol</th><th>Shares</th><th>Buy</th><th>Live</th><th>P/L</th><th>P/L %</th>
+</tr>
+</table>
+<div id="portfolioValue"></div>
+</div>
+
+<div class="market-grid">
+<div class="card">
+<h3>Top Gainers</h3>
+<table id="gainers"><tr><th>Symbol</th><th>Price</th><th>% Change</th></tr></table>
+</div>
+<div class="card">
+<h3>Top Losers</h3>
+<table id="losers"><tr><th>Symbol</th><th>Price</th><th>% Change</th></tr></table>
+</div>
+</div>
+
+</div>
+
+<script>
+// Live prices from oddpals
+async function fetchLivePrices() {
+  try {
+    const res = await fetch("https://psx.oddpals.com/stock_prices.php");
+    const data = await res.json();
+    return data; // [{symbol:"OGDC", price:95.2}, ...]
+  } catch (err) {
+    console.error("Error fetching live PSX prices:", err);
+    return [];
+  }
+}
+
+function getPortfolio() { return JSON.parse(localStorage.getItem("psxPortfolio")) || []; }
+function savePortfolio(data) { localStorage.setItem("psxPortfolio", JSON.stringify(data)); }
+
+function addStock() {
+  const symbol = document.getElementById("symbol").value.toUpperCase();
+  const shares = parseFloat(document.getElementById("shares").value);
+  const buyprice = parseFloat(document.getElementById("buyprice").value);
+  if(!symbol || !shares || !buyprice) return alert("Fill all fields");
+  let portfolio = getPortfolio();
+  portfolio.push({symbol, shares, buyprice});
+  savePortfolio(portfolio);
+  renderPortfolio();
+}
+
+async function renderPortfolio() {
+  let portfolio = getPortfolio();
+  let liveData = await fetchLivePrices();
+  let table = document.getElementById("portfolio");
+  table.innerHTML = `<tr>
+    <th>Symbol</th><th>Shares</th><th>Buy</th><th>Live</th><th>P/L</th><th>P/L %</th>
+  </tr>`;
+  let total = 0;
+
+  portfolio.forEach(stock => {
+    let liveStock = liveData.find(s => s.symbol.toUpperCase()===stock.symbol.toUpperCase());
+    let livePrice = liveStock ? parseFloat(liveStock.price) : 0;
+    let profit = (livePrice - stock.buyprice) * stock.shares;
+    let profitPerc = stock.buyprice>0 ? ((livePrice - stock.buyprice)/stock.buyprice*100) : 0;
+    total += livePrice * stock.shares;
+    let className = profit>=0?"profit":"loss";
+
+    table.innerHTML += `<tr>
+      <td>${stock.symbol}</td>
+      <td>${stock.shares}</td>
+      <td>${stock.buyprice}</td>
+      <td>${livePrice.toFixed(2)}</td>
+      <td class="${className}">${profit.toFixed(2)}</td>
+      <td class="${className}">${profitPerc.toFixed(2)}%</td>
+    </tr>`;
+  });
+
+  document.getElementById("portfolioValue").innerText = "Total Portfolio Value: PKR " + total.toFixed(2);
+}
+
+async function renderMarket() {
+  let liveData = await fetchLivePrices();
+  // Calculate % change compared to previous close (or EOD) if available
+  // For simplicity we sort by price here, can be replaced with actual % if API provides prev close
+  let sorted = [...liveData].sort((a,b)=>b.price-a.price);
+  let gainersTable = document.getElementById("gainers");
+  let losersTable = document.getElementById("losers");
+  gainersTable.innerHTML = "<tr><th>Symbol</th><th>Price</th><th>% Change</th></tr>";
+  losersTable.innerHTML = "<tr><th>Symbol</th><th>Price</th><th>% Change</th></tr>";
+
+  sorted.slice(0,3).forEach(s => {
+    gainersTable.innerHTML += `<tr>
+      <td>${s.symbol}</td>
+      <td>${parseFloat(s.price).toFixed(2)}</td>
+      <td class="profit">+0%</td>
+    </tr>`;
+  });
+
+  sorted.slice(-3).forEach(s => {
+    losersTable.innerHTML += `<tr>
+      <td>${s.symbol}</td>
+      <td>${parseFloat(s.price).toFixed(2)}</td>
+      <td class="loss">-0%</td>
+    </tr>`;
+  });
+}
+
+// Auto-refresh every 60s
+renderPortfolio();
+renderMarket();
+setInterval(()=>{ renderPortfolio(); renderMarket(); },60000);
+
+</script>
+</body>
+</html>
